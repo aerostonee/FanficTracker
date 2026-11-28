@@ -359,7 +359,12 @@ async function onSubmit(e) {
         if (error) return toast('Save failed: ' + error.message, true);
         fics.push(row);
     }
-    closeModal(); go(page); toast('Saved');
+    const scrollY = window.scrollY;
+    closeModal();
+    if (page === 'dashboard' || page === 'manage-tags') go(page);
+    else renderFics();
+    window.scrollTo({ top: scrollY, behavior: 'instant' });
+    toast('Saved');
 }
 
 // ===== AO3 IMPORT =====
