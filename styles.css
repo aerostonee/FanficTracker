@@ -339,6 +339,20 @@ h3,
     color: var(--muted)
 }
 
+#dash-reading .mini {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 5ch
+}
+
+#dash-reading .mini > small {
+    text-align: right;
+    white-space: nowrap
+}
+
+#dash-reading .mini > div {
+    overflow-wrap: anywhere
+}
+
 .mini-title {
     align-self: flex-start;
     padding: 0;
