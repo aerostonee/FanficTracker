@@ -1,1247 +1,522 @@
-// ==========================================
-// LOGIN SCREEN PASSWORD GATE
-// ==========================================
+// ===== LOGIN GATE (unchanged) =====
 const SITE_PASSWORD = '321123';
 
-document.addEventListener('DOMContentLoaded', () => {
-    const loginScreen = document.getElementById('login-screen');
-    const app = document.getElementById('app');
-    const input = document.getElementById('password-input');
-    const btn = document.getElementById('login-btn');
-    const error = document.getElementById('login-error');
-
-    // Already logged in?
-    if (sessionStorage.getItem('site-auth') === 'true') {
-        loginScreen.style.display = 'none';
-        app.style.display = 'block';
-        return;
-    }
-
-    btn.addEventListener('click', tryLogin);
-    input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') tryLogin();
-    });
-
-    function tryLogin() {
-        if (input.value === SITE_PASSWORD) {
-            sessionStorage.setItem('site-auth', 'true');
-            loginScreen.style.display = 'none';
-            app.style.display = 'block';
-        } else {
-            error.textContent = 'Incorrect password';
-            input.value = '';
-            input.focus();
-        }
-    }
-});
-
-
-
-// ==========================================
-// SUPABASE CONFIGURATION
-// ==========================================
+// ===== SUPABASE =====
 const SUPABASE_URL = 'https://kiudufbqyfzknarfrkcm.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtpdWR1ZmJxeWZ6a25hcmZya2NtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjkzNzk1NzEsImV4cCI6MjA4NDk1NTU3MX0.b4ZhGAS7BrNYhTqUMr73xC7VpO0783oPO8x1Yi7Wkuw';
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-// Create a single client and store it globally to avoid redeclaration
-if (!window.supabaseClient) {
-    window.supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-}
-
-// Use this in your app instead of 'supabase'
-const supabaseClient = window.supabaseClient;
-
-// ==========================================
-// CONSTANTS
-// ==========================================
+// ===== CONSTANTS =====
 const SHIPS = ['Klance', 'Merthur', 'Hollanov', 'Drarry'];
 const RATINGS = ['Favorite', 'Amazing', 'Great', 'Good', 'Fine', 'Bad', 'Terrible', 'N/A'];
 const STATUSES = ['Read', 'To Read', 'Reading', 'Paused', 'DNF'];
-const DEFAULT_TAGS = [
-    'Angst', 'Fluff', 'Hurt/Comfort', 'Slow Burn', 'Enemies to Lovers'
-];
+const DEFAULT_TAGS = ['Angst', 'Fluff', 'Hurt/Comfort', 'Slow Burn', 'Enemies to Lovers'];
+const RANK = { Favorite: 7, Amazing: 6, Great: 5, Good: 4, Fine: 3, Bad: 2, Terrible: 1, 'N/A': 0 };
 
-const RATING_ORDER = {
-    'Favorite': 7,
-    'Amazing': 6,
-    'Great': 5,
-    'Good': 4,
-    'Fine': 3,
-    'Bad': 2,
-    'Terrible': 1,
-    'N/A': 0
-};
+// ===== STATE =====
+let fics = [];
+let page = 'dashboard';
+let editingId = null;
+let sort = { by: 'date_read', dir: 'desc' };
+let tagSel = [];      // tag filter
+let formTags = [];    // tags in modal
+let formRereads = []; // rereads in modal
+let formPartialWords = 0;
 
-let tagsPool = [...DEFAULT_TAGS]; // will grow as new tags are created
-
-
-// ==========================================
-// STATE
-// ==========================================
-let currentShip = 'dashboard';
-let editingFicId = null;
-let sortBy = 'title';
-let sortDir = 'asc';
-let filters = {};
-let tagFilterSelected = []; // currently selected tags for filtering
-
-
-// ==========================================
-// INITIALIZATION
-// ==========================================
-document.addEventListener('DOMContentLoaded', async () => {
-    await loadTagsFromFics();      // Load all tags from your fics
-    initializeEventListeners();     // Set up buttons, inputs, etc.
-    renderTagsInModal();            // Render tag buttons in modal
-    setDefaultDate();               // Set default date for forms
-    loadDashboard();                // Load the dashboard fics
-});
-
-
-function initializeEventListeners() {
-    // Navigation
-    document.querySelectorAll('.nav-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            const page = e.target.dataset.page;
-            navigateToPage(page);
-        });
-    });
-
-    // Add buttons
-    document.getElementById('add-fic-btn').addEventListener('click', () => openModal());
-    document.getElementById('add-ship-fic-btn').addEventListener('click', () => openModal(currentShip));
-
-    // Modal
-    document.getElementById('close-modal').addEventListener('click', closeModal);
-    document.getElementById('cancel-btn').addEventListener('click', closeModal);
-    document.getElementById('modal').addEventListener('click', (e) => {
-        if (e.target.id === 'modal') closeModal();
-    });
-
-    // Form
-    document.getElementById('fic-form').addEventListener('submit', handleFormSubmit);
-    document.getElementById('fetch-ao3-btn').addEventListener('click', fetchFromAO3);
-
-    // Filters
-    document.getElementById('search-input').addEventListener('input', applyFilters);
-    document.getElementById('status-filter').addEventListener('change', applyFilters);
-    document.getElementById('rating-filter').addEventListener('change', applyFilters);
-    document.getElementById('explicit-filter').addEventListener('change', applyFilters);
-    document.getElementById('sort-by').addEventListener('change', (e) => {
-        sortBy = e.target.value;
-    
-        if (['author', 'title'].includes(sortBy)) {
-            // 🔒 Text fields always ASC
-            sortDir = 'asc';
-        } else if (sortBy === 'date_read') {
-            // 📅 Dates default to DESC (newest first)
-            sortDir = 'desc';
-        } else {
-            // 🔢 Numeric fields default to DESC
-            sortDir = 'desc';
-        }
-    
-        updateSortDirButton();
-        applyFilters();
-    });
-    
-    document.getElementById('sort-dir-btn').addEventListener('click', toggleSortDir);
-    document.getElementById('parse-html-btn').addEventListener('click', parseFromPastedHTML);
-    document.getElementById('open-AO3-Page-btn').addEventListener('click', openAO3Page);
-    document.getElementById('tag-search-input').addEventListener('input', (e) => {
-        renderTagsInModal(e.target.value);
-    });
-    document.getElementById('tag-filter-input').addEventListener('input', applyFilters);
-    
-    document.getElementById('form-link').addEventListener('input', (e) => {
-        const normalized = normalizeAO3Link(e.target.value);
-        checkDuplicateLink(normalized);
-    });
-
-
+// ===== HELPERS =====
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const lastRead = f => (f.rereads && f.rereads.length ? f.rereads[f.rereads.length - 1] : f.date_read) || '';
+const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+const pct = f => f.status === 'Read' ? 100 : f.word_count ? clamp(Math.round((f.words_read || 0) / f.word_count * 100), 0, 100) : 0;
+const wordsRead = f => f.status === 'Read' ? (f.word_count || 0) * (1 + (f.rereads || []).length) : (f.words_read || 0);
+const getCustomTags = () => { try { return JSON.parse(localStorage.getItem('customTags') || '[]'); } catch { return []; } };
+const setCustomTags = t => { try { localStorage.setItem('customTags', JSON.stringify(t)); } catch { } };
+const tagPool = () => [...new Set([...DEFAULT_TAGS, ...getCustomTags(), ...fics.flatMap(f => f.tags || [])])]
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+let toastTimer;
+function toast(msg, isErr) {
+    const t = $('toast'); t.textContent = msg; t.className = 'toast show' + (isErr ? ' err' : '');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3500);
 }
+const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
-// ==========================================
-// NAVIGATION
-// ==========================================
-function navigateToPage(page) {
-    currentShip = page;
-    
-    // Update nav buttons
-    document.querySelectorAll('.nav-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.page === page);
-    });
-
-    // Show/hide pages
-    if (page === 'dashboard') {
-        document.getElementById('dashboard-page').classList.add('active');
-        document.getElementById('ship-page').classList.remove('active');
-        loadDashboard();
-    } else {
-        document.getElementById('dashboard-page').classList.remove('active');
-        document.getElementById('ship-page').classList.add('active');
-        document.getElementById('ship-title').textContent = page;
-        resetFilters();
-        loadShipFics(page);
-    }
-}
-
-// ==========================================
-// DASHBOARD
-// ==========================================
-async function loadDashboard() {
-    try {
-        const { data: fics, error } = await supabaseClient
-            .from('fanfics')
-            .select('*');
-
-        if (error) throw error;
-
-        const stats = {
-            total: fics.length,
-            read: fics.filter(f => f.status === 'Read').length,
-            reading: fics.filter(f => f.status === 'Reading').length,
-            toRead: fics.filter(f => f.status === 'To Read').length,
-            paused: fics.filter(f => f.status === 'Paused').length,
-            dnf: fics.filter(f => f.status === 'DNF').length,
-            // UPDATED LOGIC BELOW
-            totalWords: fics.reduce((sum, f) => {
-                const words = f.word_count || 0;
-                const rereadCount = (f.rereads && f.rereads.length) ? f.rereads.length : 0;
-                
-                // Only count words if the status is "Read"
-                // This adds the initial read (1) + any rereads
-                if (f.status === 'Read') {
-                    return sum + (words * (1 + rereadCount));
-                }
-                return sum;
-            }, 0),
-            favorites: fics.filter(f => f.rating === 'Favorite').length
-        };
-
-        document.getElementById('stat-total').textContent = stats.total;
-        document.getElementById('stat-read').textContent = stats.read;
-        document.getElementById('stat-reading').textContent = stats.reading;
-        document.getElementById('stat-toread').textContent = stats.toRead;
-        document.getElementById('stat-paused').textContent = stats.paused;
-        document.getElementById('stat-dnf').textContent = stats.dnf;
-        document.getElementById('stat-words').textContent = stats.totalWords.toLocaleString();
-        document.getElementById('stat-favorites').textContent = stats.favorites;
-    } catch (error) {
-        console.error('Error loading dashboard:', error);
-        alert('Error loading dashboard. Check console for details.');
-    }
-}
-// ==========================================
-// SHIP PAGE
-// ==========================================
-async function loadShipFics(ship) {
-    try {
-
-        let query = supabaseClient
-            .from('fanfics')
-            .select('*');
-
-        if (ship === 'Misc') {
-            query = query.not('ship', 'in', `(${SHIPS.map(s => `"${s}"`).join(',')})`);
-        } else {
-            query = query.eq('ship', ship);
-        }
-
-        const { data: fics, error } = await query;
-
-        if (error) throw error;
-
-        renderFics(fics || []);
-    } catch (error) {
-        console.error('Error loading fics:', error);
-        alert('Error loading fanfics.');
-    }
-}
-
-function renderFics(fics) {
-    const container = document.getElementById('fics-container');
-
-        // Update Filters & Sort count (total for this ship)
-    const filtersTitle = document.getElementById('filters-title');
-    if (filtersTitle) {
-        filtersTitle.textContent = `Filters & Sort (${fics.length})`;
-    }
-
-    
-    if (fics.length === 0) {
-        container.innerHTML = '<div class="empty-state">No fanfics found. Add one to get started!</div>';
-        return;
-    }
-
-    
-    
-
-    // Apply filters
-    let filtered = fics;
-    
-    const searchText = document.getElementById('search-input').value.toLowerCase();
-
-    if (searchText) {
-        filtered = filtered.filter(f => {
-            const titleMatch = f.title.toLowerCase().includes(searchText);
-            const authorMatch = f.author.toLowerCase().includes(searchText);
-    
-            // Allow ship searching only on Misc page
-            const shipMatch = currentShip === 'Misc' && 
-                (f.ship || '').toLowerCase().includes(searchText);
-    
-            return titleMatch || authorMatch || shipMatch;
-        });
-    }
-
-    const statusFilter = document.getElementById('status-filter').value;
-    if (statusFilter) {
-        filtered = filtered.filter(f => f.status === statusFilter);
-    }
-
-    const ratingFilter = document.getElementById('rating-filter').value;
-    if (ratingFilter) {
-        filtered = filtered.filter(f => f.rating === ratingFilter);
-    }
-
-    const explicitFilter = document.getElementById('explicit-filter').value;
-    if (explicitFilter) {
-        filtered = filtered.filter(f => f.explicit === (explicitFilter === 'true'));
-    }
-
-    // Multi-tag filter
-    if (tagFilterSelected.length > 0) {
-        filtered = filtered.filter(fic => 
-            tagFilterSelected.every(tag => (fic.tags || []).includes(tag))
-        );
-    }
-
-
-    
-
-    // Sort
-    filtered.sort((a, b) => {
-        const dir = sortDir === 'asc' ? 1 : -1;
-    
-        // ---------- helpers ----------
-        const getLastReadDate = (item) => {
-            const dateStr =
-                item.rereads && item.rereads.length > 0
-                    ? item.rereads[item.rereads.length - 1]
-                    : item.date_read;
-    
-            return dateStr ? new Date(dateStr) : new Date(0);
-        };
-    
-        const compareDates = (d1, d2) => {
-            if (d1.getTime() !== d2.getTime()) {
-                return (d1 - d2) * dir;
-            }
-            return 0;
-        };
-    
-        // ---------- PRIMARY SORT ----------
-        let result = 0;
-    
-        if (sortBy === 'date_read') {
-            result = compareDates(getLastReadDate(a), getLastReadDate(b));
-        } 
-        else if (sortBy === 'word_count') {
-            result = ((a.word_count || 0) - (b.word_count || 0)) * dir;
-        } 
-        else if (sortBy === 'rereads') {
-            result = ((a.rereads?.length || 0) - (b.rereads?.length || 0)) * dir;
-        } 
-        else if (sortBy === 'rating') {
-            result = ((RATING_ORDER[a.rating] || 0) - (RATING_ORDER[b.rating] || 0)) * dir;
-        } 
-        else {
-            // string fields: author, title, etc.
-            const aVal = (a[sortBy] || '').toString().toLowerCase();
-            const bVal = (b[sortBy] || '').toString().toLowerCase();
-            result = aVal.localeCompare(bVal) * dir;
-        }
-    
-        if (result !== 0) return result;
-    
-        // ---------- SECONDARY: date_read ----------
-        result = compareDates(getLastReadDate(a), getLastReadDate(b));
-        if (result !== 0) return result;
-    
-        // ---------- TERTIARY: created_at ----------
-        const aCreated = a.created_at ? new Date(a.created_at) : new Date(0);
-        const bCreated = b.created_at ? new Date(b.created_at) : new Date(0);
-    
-        return (aCreated - bCreated) * dir;
-    });
-    
-    
-
-
-    // Render
-    container.innerHTML = filtered.map(fic => createFicCard(fic)).join('');
-
-    // Add event listeners
-    container.querySelectorAll('.btn-delete').forEach(btn => {
-        btn.addEventListener('click', () => deleteFic(btn.dataset.id));
-    });
-
-    container.querySelectorAll('.btn-edit').forEach(btn => {
-        btn.addEventListener('click', () => editFic(btn.dataset.id));
-    });
-
-    container.querySelectorAll('.btn-reread').forEach(btn => {
-        btn.addEventListener('click', () => addReread(btn.dataset.id));
-    });
-
-    container.querySelectorAll('.btn-summary-toggle').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const id = btn.dataset.id;
-            const summary = document.getElementById(`summary-${id}`);
-    
-            const expanded = summary.classList.toggle('expanded');
-            btn.textContent = expanded ? 'Less' : 'More';
-        });
-    
-        // 🔽 HIDE BUTTON IF SUMMARY DOESN'T OVERFLOW
-        const id = btn.dataset.id;
-        const summary = document.getElementById(`summary-${id}`);
-    
-        if (summary.scrollHeight <= summary.clientHeight) {
-            btn.style.display = 'none';
-        }
-    });
-
-      
-}
-
-
-
-function createFicCard(fic) {
-    const tags = fic.tags || [];
-    const rereads = fic.rereads || [];
-    const totalReads = rereads.length + 1;
-    const lastReread = rereads.length > 0 ? rereads[rereads.length - 1] : null;
-
-    return `
-        <div class="fic-card">
-            <div class="fic-header">
-                <div class="fic-title-section">
-                    <div class="fic-title-row">
-                        <h3 class="fic-title">${fic.title}</h3>
-                        ${fic.explicit ? '<span class="explicit-badge">E</span>' : ''}
-                    </div>
-                    <p class="fic-author">by ${fic.author}</p>
-                </div>
-                <div class="fic-actions">
-                    <a href="${fic.link}" target="_blank" rel="noopener noreferrer">🔗</a>
-                    <button class="btn-edit" data-id="${fic.id}">Edit</button>
-                    <button class="btn-delete" data-id="${fic.id}">✕</button>
-                </div>
-            </div>
-
-            ${fic.summary ? `
-                <div class="fic-summary-wrapper">
-                    <p class="fic-summary" id="summary-${fic.id}">
-                        ${fic.summary}
-                    </p>
-                    <button 
-                        class="btn-summary-toggle" 
-                        data-id="${fic.id}">
-                        More
-                    </button>
-                </div>
-            ` : ''}
-
-            <div class="fic-tags">
-                ${tags.map(tag => `<span class="tag">${tag}</span>`).join('')}
-            </div>
-
-            <div class="fic-details">
-                ${!SHIPS.includes(fic.ship) ? `<div><span>Ship:</span> ${fic.ship}</div>` : ''}
-                <div><span>Words:</span> ${(fic.word_count || 0).toLocaleString()}</div>
-                <div><span>Rating:</span> ${fic.rating}</div>
-                <div><span>Status:</span> ${fic.status}</div>
-                <div><span>Read:</span> ${fic.date_read || 'N/A'}</div>
-            </div>
-
-            <div class="fic-reread-section">
-            <button class="btn-reread" data-id="${fic.id}">
-            Reread
-            </button>
-
-
-                <div class="reread-count">
-                    <strong>${totalReads}</strong> reads total
-                    ${lastReread ? `<span class="last-read">(Last: ${lastReread})</span>` : ''}
-                </div>
-            </div>
-        </div>
-    `;
-}
-
-// ==========================================
-// MODAL
-// ==========================================
-function openModal(ship = null) {
-    editingFicId = null;
-    document.getElementById('modal-title').textContent = 'Add Fanfic';
-    document.getElementById('fic-form').reset();
-    selectedTags = [];
-    document.getElementById('tag-search-input').value = '';
-    renderTagsInModal();
-    setDefaultDate();
-
-    if (ship && ship !== 'Misc') {
-        document.getElementById('form-ship').value = ship;
-    }
-
-    document.getElementById('modal').classList.add('active');
-}
-
-function closeModal() {
-    document.getElementById('modal').classList.remove('active');
-    editingFicId = null;
-}
-
-function renderTagsInModal(filter = '') {
-    const container = document.getElementById('tags-container');
-    const search = filter.toLowerCase();
-
-    const filteredTags = tagsPool
-        .filter(tag => tag.toLowerCase().includes(search))
-        .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
-
-    container.innerHTML = filteredTags.map(tag => {
-        const isActive = selectedTags.includes(tag);
-        return `
-            <button 
-                type="button" 
-                class="tag-btn ${isActive ? 'active' : 'inactive'}" 
-                data-tag="${tag}">
-                ${tag}
-            </button>
-        `;
-    }).join('');
-
-    container.querySelectorAll('.tag-btn').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            const tag = e.target.dataset.tag;
-
-            if (selectedTags.includes(tag)) {
-                selectedTags = selectedTags.filter(t => t !== tag);
-                e.target.classList.remove('active');
-                e.target.classList.add('inactive');
-            } else {
-                selectedTags.push(tag);
-                e.target.classList.add('active');
-                e.target.classList.remove('inactive');
-            }
-        });
-    });
-
-    // Create new tag button
-    if (search && !tagsPool.some(t => t.toLowerCase() === search)) {
-        const createBtn = document.createElement('button');
-        createBtn.type = 'button';
-        createBtn.className = 'tag-btn create';
-        createBtn.textContent = `+ Create "${filter}"`;
-
-        createBtn.onclick = () => {
-            tagsPool.push(filter);
-            selectedTags.push(filter);
-            renderTagsInModal();
-            document.getElementById('tag-search-input').value = '';
-        };
-
-        container.appendChild(createBtn);
-    }
-}
-
-function getLocalDateString() {
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const day = String(now.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-}
-
-
-function setDefaultDate() {
-    document.getElementById('form-date').value = getLocalDateString();
-}
-
-function getSelectedTags() {
-    const activeTags = document.querySelectorAll('.tag-btn.active');
-    return Array.from(activeTags).map(btn => btn.dataset.tag);
-}
-
-function setSelectedTags(tags) {
-    selectedTags = [...tags]; // <--- make sure to update the global state
-    document.querySelectorAll('.tag-btn').forEach(btn => {
-        if (tags.includes(btn.dataset.tag)) {
-            btn.classList.add('active');
-            btn.classList.remove('inactive');
-        } else {
-            btn.classList.remove('active');
-            btn.classList.add('inactive');
-        }
-    });
-}
-
-
-// ==========================================
-// FORM HANDLING
-// ==========================================
-async function handleFormSubmit(e) {
-    e.preventDefault();
-
-    // 1. Gather the base form data
-    const formData = {
-        ship: document.getElementById('form-ship').value,
-        title: document.getElementById('form-title').value,
-        link: normalizeAO3Link(document.getElementById('form-link').value),
-        author: document.getElementById('form-author').value,
-        summary: document.getElementById('form-summary').value,
-        word_count: parseInt(document.getElementById('form-wordcount').value) || 0,
-        explicit: document.getElementById('form-explicit').checked,
-        tags: getSelectedTags(),
-        rating: document.getElementById('form-rating').value,
-        status: document.getElementById('form-status').value,
-        // Default to empty array for new fics
-        rereads: [] 
-    };
-    
-    const dateValue = document.getElementById('form-date').value;
-    if (dateValue) {
-        formData.date_read = dateValue;
-    }
-
-    // 2. If we are EDITING, grab the dates from the reread list inputs
-    if (editingFicId) {
-        const rereadInputs = document.querySelectorAll('#rereads-list input[type="date"]');
-        formData.rereads = Array.from(rereadInputs).map(input => input.value);
-    }
-
-    try {
-        if (editingFicId) {
-            await supabaseClient
-                .from('fanfics')
-                .update(formData)
-                .eq('id', editingFicId);
-        } else {
-            // For new fics, the empty array in formData.rereads is used
-            await supabaseClient
-                .from('fanfics')
-                .insert([formData]);
-        }
-
-        closeModal();
-        loadShipFics(currentShip);
-
-    } catch (error) {
-        console.error('Error saving fic:', error);
-        alert('Error saving fanfic.');
-    }
-}
-
-
-async function editFic(id) {
-    try {
-        // 1️⃣ Fetch the fic from Supabase
-        const { data: fic, error } = await supabaseClient
-            .from('fanfics')
-            .select('*')
-            .eq('id', id)
-            .single();
-
-        if (error) throw error;
-
-        editingFicId = id;
-
-        // 2️⃣ Set the modal title
-        document.getElementById('modal-title').textContent = 'Edit Fanfic';
-
-        // 3️⃣ Fill basic form fields
-        document.getElementById('form-ship').value = fic.ship;
-        document.getElementById('form-title').value = fic.title;
-        document.getElementById('form-link').value = fic.link;
-        document.getElementById('form-author').value = fic.author;
-        document.getElementById('form-summary').value = fic.summary || '';
-        document.getElementById('form-wordcount').value = fic.word_count || '';
-        document.getElementById('form-explicit').checked = fic.explicit;
-        document.getElementById('form-rating').value = fic.rating;
-        document.getElementById('form-status').value = fic.status;
-        document.getElementById('form-date').value = fic.date_read || '';
-
-        // 4️⃣ Set selected tags and render buttons
-        selectedTags = [...(fic.tags || [])]; // ✅ global array
-        renderTagsInModal();                 // ✅ render buttons correctly
-
-        // 5️⃣ Setup rereads
-        const rereadsSection = document.getElementById('rereads-section');
-        const rereadsList = document.getElementById('rereads-list');
-        const addRereadBtn = document.getElementById('add-reread-btn');
-
-        let rereads = [...(fic.rereads || [])];
-        rereadsSection.style.display = 'block';
-
-        function renderRereads() {
-            rereadsList.innerHTML = rereads.map((date, index) => `
-                <div class="reread-row">
-                    <input type="date" value="${date}" data-index="${index}">
-                    <button type="button" class="btn-delete-reread" data-index="${index}">✕</button>
-                </div>
-            `).join('');
-
-            // Attach delete events
-            rereadsList.querySelectorAll('.btn-delete-reread').forEach(btn => {
-                btn.onclick = () => {
-                    const index = Number(btn.dataset.index);
-                    rereads.splice(index, 1);
-                    renderRereads();
-                };
-            });
-        }
-
-        renderRereads();
-
-        // Add new reread (today)
-        addRereadBtn.onclick = () => {
-            rereads.push(getLocalDateString());
-            renderRereads();
-        };
-
-        // 6️⃣ Override submit to include rereads
-        const form = document.getElementById('fic-form');
-        const originalSubmit = form.onsubmit;
-
-        form.onsubmit = async (e) => {
-            e.preventDefault();
-
-            const updatedRereads = Array.from(
-                document.querySelectorAll('#rereads-list input[type="date"]')
-            ).map(input => input.value);
-
-            const formData = {
-                ship: document.getElementById('form-ship').value,
-                title: document.getElementById('form-title').value,
-                link: normalizeAO3Link(document.getElementById('form-link').value),
-                author: document.getElementById('form-author').value,
-                summary: document.getElementById('form-summary').value,
-                word_count: parseInt(document.getElementById('form-wordcount').value) || 0,
-                explicit: document.getElementById('form-explicit').checked,
-                tags: [...selectedTags],        // ✅ use selectedTags
-                rating: document.getElementById('form-rating').value,
-                status: document.getElementById('form-status').value,
-                date_read: document.getElementById('form-date').value,
-                rereads: updatedRereads
-            };
-
-            const { error } = await supabaseClient
-                .from('fanfics')
-                .update(formData)
-                .eq('id', editingFicId);
-
-            if (error) {
-                console.error(error);
-                alert('Error updating fanfic');
-                return;
-            }
-
-            closeModal();
-            loadShipFics(currentShip);
-
-            form.onsubmit = originalSubmit; // restore original submit
-        };
-
-        // 7️⃣ Show modal
-        document.getElementById('modal').classList.add('active');
-
-    } catch (error) {
-        console.error('Error loading fic:', error);
-        alert('Error loading fanfic.');
-    }
-}
-
-
-async function deleteFic(id) {
-    if (!confirm('Are you sure you want to delete this fanfic?')) return;
-
-    try {
-        const { error } = await supabaseClient
-            .from('fanfics')
-            .delete()
-            .eq('id', id);
-
-        if (error) throw error;
-
-        loadShipFics(currentShip);
-    } catch (error) {
-        console.error('Error deleting fic:', error);
-        alert('Error deleting fanfic. Check console for details.');
-    }
-}
-
-async function addReread(id) {
-    try {
-        const { data: fic, error } = await supabaseClient
-            .from('fanfics')
-            .select('rereads')
-            .eq('id', id)
-            .single();
-
-        if (error) throw error;
-
-        const today = getLocalDateString();
-        const updatedRereads = [...(fic.rereads || []), today];
-
-        await supabaseClient
-            .from('fanfics')
-            .update({ rereads: updatedRereads })
-            .eq('id', id);
-
-        loadShipFics(currentShip);
-    } catch (err) {
-        console.error(err);
-        alert('Could not add reread');
-    }
-}
-
-  
-
-// ==========================================
-// FILTERS & SORTING
-// ==========================================
-function applyFilters() {
-    loadShipFics(currentShip);
-}
-
-function resetFilters() {
-    document.getElementById('search-input').value = '';
-    document.getElementById('status-filter').value = '';
-    document.getElementById('rating-filter').value = '';
-    document.getElementById('explicit-filter').value = '';
-    sortBy = 'date_read';
-    sortDir = 'des';
-    document.getElementById('sort-by').value = 'date_read';
-    updateSortDirButton();
-}
-
-function toggleSortDir() {
-    sortDir = sortDir === 'asc' ? 'desc' : 'asc';
-    updateSortDirButton();
-    applyFilters();
-}
-
-function updateSortDirButton() {
-    const btn = document.getElementById('sort-dir-btn');
-    btn.textContent = sortDir === 'asc' ? '↑ Ascending' : '↓ Descending';
-}
-
-// ==========================================
-// FETCH FROM AO3
-// ==========================================
-async function fetchFromAO3() {
-    let link = document.getElementById('form-link').value.trim();
-    if (!link.includes('archiveofourown.org')) return alert('Please enter a valid AO3 link.');
-
-    const btn = document.getElementById('fetch-ao3-btn');
-    btn.textContent = 'Fetching...';
-    btn.disabled = true;
-
-    // Use a standard fetch if .invoke() continues to fail
-    try {
-        const functionUrl = `${SUPABASE_URL}/functions/v1/fetch-ao3?url=${encodeURIComponent(link)}`;
-        
-        const response = await fetch(functionUrl, {
-            method: 'GET',
-            headers: {
-                'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-                'Content-Type': 'application/json'
-            }
-        });
-
-        if (!response.ok) {
-            const errorData = await response.json();
-            throw new Error(errorData.error || 'Network response was not ok');
-        }
-
-        const html = await response.text();
-        const success = parseAO3Data(html);
-        
-        if (!success) alert('Could not parse AO3 page.');
-
-    } catch (err) {
-        console.error('Detailed Error:', err);
-        alert(`AO3 fetch failed: ${err.message}`);
-    } finally {
-        btn.textContent = 'Fetch from AO3';
-        btn.disabled = false;
-    }
-}
-// Separate Parsing Engine to handle both Proxy and Manual inputs
-function parseAO3Data(html) {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(html, 'text/html');
-
-    // 1. Title
-    const title = doc.querySelector('.preface .title')?.textContent.trim() || 
-                  doc.querySelector('h2.title')?.textContent.trim();
-
-    if (!title || title === "Archive of Our Own") return false;
-
-    // 2. Author
-    const author = doc.querySelector('a[rel="author"]')?.textContent.trim() || "Anonymous";
-
-    // 3. Summary
-    const summaryBlock = doc.querySelector('.summary blockquote.userstuff');
-    const summary = summaryBlock ? summaryBlock.textContent.trim() : "";
-
-    // 4. Word Count (Check multiple possible locations)
-    let wordCount = "0";
-    const wordsDD = doc.querySelector('dd.words');
-    if (wordsDD) {
-        // Remove commas and extract numbers
-        wordCount = wordsDD.textContent.replace(/,/g, '').match(/\d+/)?.[0] || "0";
-    }
-
-    // --- Fill the Form ---
-    document.getElementById('form-title').value = title;
-    document.getElementById('form-author').value = author;
-    document.getElementById('form-summary').value = summary;
-    document.getElementById('form-wordcount').value = wordCount;
-
-    return true; // Success
-}
-
-function parseFromPastedHTML() {
-    const html = document.getElementById('form-html-source').value.trim();
-
-    if (!html) {
-        alert('Please paste the AO3 page source first.');
-        return;
-    }
-
-    const success = parseAO3Data(html);
-
-    if (!success) {
-        alert('Could not extract data from pasted HTML.');
-        return;
-    }
-
-    // --- Extract work ID and build link ---
-    const formLink = document.getElementById('form-link');
-    // Regex to find /works/NUMBER anywhere in the HTML
-    const match = html.match(/\/works\/(\d+)/);
-    if (match) {
-        const workId = match[1];
-        const ao3Link = `https://archiveofourown.org/works/${workId}`;
-        formLink.value = ao3Link; // ALWAYS set it
-    } else {
-        console.warn('No AO3 work ID found in pasted HTML.');
-        formLink.value = ''; // clear if not found
-    }
-}
-
-
-
-function openAO3Page() {
-    const link = document.getElementById('form-link').value.trim();
-    if (!link || !link.includes('archiveofourown.org')) {
-        alert('Please enter a valid AO3 link.');
-        return;
-    }
-    window.open(link, '_blank'); // normal AO3 page
-}
-
-function resetTagFilter() {
-    tagFilterSelected = [];
-    renderTagsInInput(); // use the pill renderer
-    document.getElementById('tag-filter-input').value = '';
-    applyFilters();
-}
-
+// ===== INIT =====
 document.addEventListener('DOMContentLoaded', () => {
-    const tagInput = document.getElementById('tag-filter-input');
-    const suggestionContainer = document.getElementById('tag-filter-suggestions');
-    const wrapper = document.getElementById('tag-filter-wrapper');
+    const unlock = () => { $('login-screen').style.display = 'none'; $('app').style.display = 'block'; };
+    if (sessionStorage.getItem('site-auth') === 'true') unlock();
+    const tryLogin = () => {
+        if ($('password-input').value === SITE_PASSWORD) { sessionStorage.setItem('site-auth', 'true'); unlock(); }
+        else { $('login-error').textContent = 'Incorrect password'; $('password-input').value = ''; $('password-input').focus(); }
+    };
+    $('login-btn').addEventListener('click', tryLogin);
+    $('password-input').addEventListener('keydown', e => { if (e.key === 'Enter') tryLogin(); });
 
-    // Input typing for suggestions
-    tagInput.addEventListener('input', (e) => {
-        const search = e.target.value.toLowerCase().trim();
-        if (!search) {
-            suggestionContainer.style.display = 'none';
-            return;
-        }
-
-        const matches = tagsPool.filter(tag => 
-            tag.toLowerCase().includes(search) && !tagFilterSelected.includes(tag)
-        );
-
-        suggestionContainer.innerHTML = matches.map(tag => `
-            <button type="button" data-tag="${tag}">${tag}</button>
-        `).join('');
-
-        suggestionContainer.style.display = matches.length > 0 ? 'block' : 'none';
-
-        suggestionContainer.querySelectorAll('button').forEach(btn => {
-            btn.onclick = () => {
-                if (!tagFilterSelected.includes(btn.dataset.tag)) {
-                    tagFilterSelected.push(btn.dataset.tag);
-                    renderTagsInInput();
-                    tagInput.value = '';
-                    suggestionContainer.style.display = 'none';
-                    applyFilters();
-                }
-            };
-        });
+    const themeButton = $('theme-btn');
+    const setTheme = theme => {
+        document.documentElement.dataset.theme = theme;
+        const dark = theme === 'dark';
+        const label = dark ? 'Switch to light mode' : 'Switch to dark mode';
+        themeButton.textContent = dark ? '☀' : '☾';
+        themeButton.setAttribute('aria-label', label);
+        themeButton.title = label;
+    };
+    setTheme(localStorage.getItem('theme') || 'light');
+    themeButton.addEventListener('click', () => {
+        const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+        setTheme(t);
+        localStorage.setItem('theme', t);
     });
+
+    fillSelect($('status-filter'), STATUSES, true); fillSelect($('rating-filter'), RATINGS, true);
+    fillSelect($('f-status'), STATUSES); fillSelect($('f-rating'), RATINGS);
+    buildNav(); bindEvents(); loadAll();
 });
 
-// Renders selected tags as pills inside the input wrapper
-function renderTagsInInput() {
-    const wrapper = document.getElementById('tag-filter-wrapper');
-    const input = document.getElementById('tag-filter-input');
-
-    // Remove existing pills but keep input
-    wrapper.querySelectorAll('.tag-pill').forEach(pill => pill.remove());
-
-    tagFilterSelected.forEach(tag => {
-        const pill = document.createElement('span');
-        pill.className = 'tag-pill';
-        pill.textContent = tag;
-
-        const removeBtn = document.createElement('span');
-        removeBtn.textContent = '×';
-        removeBtn.style.marginLeft = '4px';
-        removeBtn.style.cursor = 'pointer';
-        removeBtn.addEventListener('click', () => {
-            tagFilterSelected = tagFilterSelected.filter(t => t !== tag);
-            renderTagsInInput();
-            applyFilters();
-        });
-
-        pill.appendChild(removeBtn);
-        pill.style.background = '#fee';
-        pill.style.color = '#991b1b';
-        pill.style.padding = '2px 6px';
-        pill.style.borderRadius = '12px';
-        pill.style.fontSize = '0.85rem';
-        pill.style.display = 'inline-flex';
-        pill.style.alignItems = 'center';
-
-        wrapper.insertBefore(pill, input);
-    });
+function fillSelect(sel, items, keepFirst) {
+    const first = keepFirst ? sel.innerHTML : '';
+    sel.innerHTML = first + items.map(i => `<option value="${esc(i)}">${esc(i)}</option>`).join('');
 }
 
-async function loadTagsFromFics() {
-    try {
-        const { data: fics, error } = await supabaseClient
-            .from('fanfics')
-            .select('tags');
-
-        if (error) throw error;
-
-        // Flatten all tags from all fics
-        const allTags = fics.flatMap(f => f.tags || []);
-
-        // Combine with default tags, remove duplicates
-        tagsPool = Array.from(new Set([...DEFAULT_TAGS, ...allTags]));
-    } catch (err) {
-        console.error('Error loading tags:', err);
-    }
+function buildNav() {
+    const pages = ['dashboard', ...SHIPS, 'Misc'];
+    $('nav').innerHTML = pages.map(p => `<button data-page="${p}">${p === 'dashboard' ? 'Dashboard' : p}</button>`).join('')
+        + '<button class="right" data-page="manage-tags">Manage tags</button>';
+    $('nav').addEventListener('click', e => { if (e.target.dataset.page) go(e.target.dataset.page); });
 }
 
-
-// NAVIGATION: include manage-tags
-function navigateToPage(page) {
-    currentShip = page;
-    
-    // Update nav buttons
-    document.querySelectorAll('.nav-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.page === page);
-    });
-
-    // Show/hide pages
-    if (page === 'dashboard') {
-        document.getElementById('dashboard-page').classList.add('active');
-        document.getElementById('ship-page').classList.remove('active');
-        document.getElementById('manage-tags-page').classList.remove('active');
-        loadDashboard();
-    } else if (page === 'manage-tags') {
-        document.getElementById('dashboard-page').classList.remove('active');
-        document.getElementById('ship-page').classList.remove('active');
-        document.getElementById('manage-tags-page').classList.add('active');
-        renderManageTags();
-    } else {
-        document.getElementById('dashboard-page').classList.remove('active');
-        document.getElementById('ship-page').classList.add('active');
-        document.getElementById('manage-tags-page').classList.remove('active');
-        document.getElementById('ship-title').textContent = page;
-        resetFilters();
-        loadShipFics(page);
-    }
+async function loadAll() {
+    const { data, error } = await sb.from('fanfics').select('*');
+    if (error) return toast('Could not load fanfics: ' + error.message, true);
+    fics = data || [];
+    go(page);
 }
 
-// ==========================================
-// TAG MANAGEMENT PAGE
-// ==========================================
-function renderManageTags() {
-    const container = document.getElementById('tags-management-container');
-    container.innerHTML = '';
-
-    const sortedTags = [...tagsPool].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
-
-
-    sortedTags.forEach(tag => {
-        const row = document.createElement('div');
-        row.className = 'tag-row';
-        row.style.display = 'flex';
-        row.style.alignItems = 'center';
-        row.style.gap = '0.5rem';
-        row.style.marginBottom = '0.5rem';
-
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.value = tag;
-        input.style.flex = '1';
-
-        input.style.padding = '0.5rem';
-        input.style.border = '1px solid #dc2626';
-        input.style.borderRadius = '4px';
-        input.style.fontSize = '1rem';
-        input.style.fontFamily = 'inherit';
-        input.style.outline = 'none';
-
-        const saveBtn = document.createElement('button');
-        saveBtn.textContent = 'Save';
-        saveBtn.className = 'btn-primary';
-        saveBtn.onclick = () => updateTag(tag, input.value);
-
-        const deleteBtn = document.createElement('button');
-        deleteBtn.textContent = 'Delete';
-        deleteBtn.className = 'btn-secondary';
-        deleteBtn.onclick = () => deleteTag(tag);
-
-        row.appendChild(input);
-        row.appendChild(saveBtn);
-        row.appendChild(deleteBtn);
-
-        container.appendChild(row);
-    });
+// ===== NAVIGATION =====
+function go(p) {
+    page = p;
+    document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('active', b.dataset.page === p));
+    $('dashboard-page').classList.toggle('active', p === 'dashboard');
+    $('manage-tags-page').classList.toggle('active', p === 'manage-tags');
+    $('ship-page').classList.toggle('active', p !== 'dashboard' && p !== 'manage-tags');
+    if (p === 'dashboard') renderDashboard();
+    else if (p === 'manage-tags') renderManageTags();
+    else { $('ship-title').textContent = p; resetFilters(); renderFics(); }
 }
 
-// Add new tag
-document.getElementById('add-new-tag-btn').addEventListener('click', () => {
-    const newTag = prompt('Enter new tag name:');
-    if (!newTag || tagsPool.includes(newTag)) return alert('Invalid or duplicate tag.');
-    tagsPool.push(newTag);
-    renderManageTags();
-});
-
-// Update a tag in all fics
-async function updateTag(oldTag, newTag) {
-    if (!newTag || oldTag === newTag) return;
-
-    try {
-        // Update fics that have this tag
-        const { data: fics, error } = await supabaseClient
-            .from('fanfics')
-            .select('id, tags');
-
-        if (error) throw error;
-
-        for (let fic of fics) {
-            if (fic.tags && fic.tags.includes(oldTag)) {
-                const updatedTags = fic.tags.map(t => t === oldTag ? newTag : t);
-                await supabaseClient
-                    .from('fanfics')
-                    .update({ tags: updatedTags })
-                    .eq('id', fic.id);
-            }
+// ===== DASHBOARD =====
+function renderMonthlyWords(now = new Date()) {
+    const months = Array.from({ length: 12 }, (_, index) =>
+        new Date(now.getFullYear(), now.getMonth() - 11 + index, 1)
+    );
+    const monthKey = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    const totals = new Map(months.map(date => [monthKey(date), 0]));
+    for (const fic of fics) {
+        const words = Math.max(0, Number(fic.word_count) || 0);
+        const dates = [...(fic.rereads || [])];
+        if (fic.status === 'Read' && fic.date_read) dates.push(fic.date_read);
+        for (const date of dates) {
+            const key = date?.slice(0, 7);
+            if (totals.has(key)) totals.set(key, totals.get(key) + words);
         }
+    }
 
-        // Update tagsPool
-        tagsPool = tagsPool.map(t => t === oldTag ? newTag : t);
+    const max = Math.max(1, ...totals.values());
+    const shortMonth = new Intl.DateTimeFormat(undefined, { month: 'short' });
+    const fullMonth = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
+    const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
+    $('monthly-words').innerHTML = months.map(date => {
+        const words = totals.get(monthKey(date));
+        const label = `${fullMonth.format(date)}, ${words.toLocaleString()} words`;
+        return `<li class="monthly-column" title="${esc(label)}">
+            <span class="monthly-label-full">${esc(label)}</span>
+            <span class="monthly-value" aria-hidden="true">${compact.format(words)}</span>
+            <span class="monthly-track" aria-hidden="true"><span style="height:${words / max * 100}%"></span></span>
+            <span class="monthly-month" aria-hidden="true">${shortMonth.format(date)}</span>
+        </li>`;
+    }).join('');
+}
 
-        renderManageTags();
-        alert(`Tag "${oldTag}" updated to "${newTag}"!`);
-    } catch (err) {
-        console.error(err);
-        alert('Error updating tag.');
+function renderDashboard() {
+    const by = s => fics.filter(f => f.status === s).length;
+    const tiles = [
+        ['Total fics', fics.length], ['Read', by('Read')], ['To read', by('To Read')],
+        ['Paused', by('Paused')], ['DNF', by('DNF')], ['Favorites', fics.filter(f => f.rating === 'Favorite').length],
+    ].map(([l, v]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+    $('stats').innerHTML = tiles;
+    const shipTotals = new Map();
+    let totalWords = 0;
+    for (const fic of fics) {
+        const ship = fic.ship?.trim();
+        const words = Number(wordsRead(fic)) || 0;
+        totalWords += words;
+        if (ship && words > 0) shipTotals.set(ship, (shipTotals.get(ship) || 0) + words);
+    }
+    $('total-words').textContent = totalWords.toLocaleString();
+    const topShips = [...shipTotals]
+        .sort(([a, aWords], [b, bWords]) => bWords - aWords || a.localeCompare(b))
+        .slice(0, 3);
+    $('top-ships').innerHTML = topShips.map(([ship, words]) =>
+        `<li><span>${esc(ship)}</span><strong>${words.toLocaleString()}</strong></li>`
+    ).join('');
+    $('top-ships').hidden = topShips.length === 0;
+    renderMonthlyWords();
+
+    const editTitle = f => `<button type="button" class="mini-title" data-edit-fic="${esc(f.id)}">${esc(f.title || 'Untitled')}</button>`;
+    const reading = fics.filter(f => f.status === 'Reading')
+        .sort((a, b) => (b.date_read || '').localeCompare(a.date_read || ''));
+    $('dash-reading').innerHTML = reading.length ? reading.map(f => `<div class="mini"><div>${editTitle(f)}<br><small>${esc(f.ship)}</small>
+        ${f.date_read ? `<br><small>${esc(f.date_read)}</small>` : ''}
+        <div class="mini-bar"><i style="width:${pct(f)}%"></i></div></div><small>${pct(f)}%</small></div>`).join('')
+        : '<div class="empty">Nothing in progress. Set a fic to Reading to track it here.</div>';
+    const recent = [...fics].filter(f => lastRead(f)).sort((a, b) => lastRead(b).localeCompare(lastRead(a))).slice(0, 6);
+    $('dash-recent').innerHTML = recent.length ? recent.map(f => `<div class="mini">${editTitle(f)}<small>${esc(f.ship)} · ${esc(lastRead(f))}</small></div>`).join('')
+        : '<div class="empty">No read dates yet.</div>';
+}
+
+// ===== FICS LIST =====
+function visibleFics() {
+    let list = page === 'Misc' ? fics.filter(f => !SHIPS.includes(f.ship)) : fics.filter(f => f.ship === page);
+    const total = list.reduce((sum, fic) => sum + (Number(wordsRead(fic)) || 0), 0);
+    $('ship-words').textContent = `${total.toLocaleString()} total words read`;
+    $('filters-title').textContent = `Filters & sort (${list.length})`;
+    const q = $('search-input').value.trim().toLowerCase();
+    const st = $('status-filter').value, rt = $('rating-filter').value, ex = $('explicit-filter').value;
+    if (q) list = list.filter(f => (f.title || '').toLowerCase().includes(q) || (f.author || '').toLowerCase().includes(q) || (page === 'Misc' && (f.ship || '').toLowerCase().includes(q)));
+    if (st) list = list.filter(f => f.status === st);
+    if (rt) list = list.filter(f => f.rating === rt);
+    if (ex) list = list.filter(f => !!f.explicit === (ex === 'true'));
+    if (tagSel.length) list = list.filter(f => tagSel.every(t => (f.tags || []).includes(t)));
+    const k = sort.by;
+    list.sort((a, b) => {
+        let r;
+        if (k === 'title' || k === 'author') r = (a[k] || '').localeCompare(b[k] || '');
+        else if (k === 'word_count') r = (a.word_count || 0) - (b.word_count || 0);
+        else if (k === 'rating') r = (RANK[a.rating] ?? 0) - (RANK[b.rating] ?? 0);
+        else if (k === 'rereads') r = (a.rereads || []).length - (b.rereads || []).length;
+        else r = lastRead(a).localeCompare(lastRead(b));
+        return sort.dir === 'asc' ? r : -r;
+    });
+    return list;
+}
+
+function renderFics() {
+    const list = visibleFics();
+    $('fics').innerHTML = list.length ? list.map(card).join('')
+        : '<div class="empty">No fanfics match. Add one or loosen the filters.</div>';
+}
+
+function card(f) {
+    const reads = f.rereads || [];
+    const showBar = ['Read', 'Reading', 'Paused', 'DNF'].includes(f.status);
+    const p = pct(f);
+    return `<article class="fic-card" data-id="${f.id}">
+    <div class="fic-head">
+      <div><h3 class="fic-title">${esc(f.title)}</h3>${f.explicit ? '<span class="badge">E</span>' : ''}
+        <div class="fic-author">by ${esc(f.author)}</div></div>
+      <div class="fic-links"><a href="${esc(f.link)}" target="_blank" rel="noopener noreferrer" aria-label="Open on AO3" title="Open on AO3">🔗</a>
+        <button class="btn-edit">Edit</button><button class="btn-del">Delete</button></div>
+    </div>
+    ${f.summary ? `<p class="fic-summary">${esc(f.summary)}</p><button class="more">More</button>` : ''}
+    ${(f.tags || []).length ? `<div class="fic-tags">${f.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+    ${showBar ? `<div class="tiny"><i><b style="width:${p}%"></b></i><span>${p}% read</span></div>` : ''}
+    <div class="fic-details">
+      ${SHIPS.includes(f.ship) ? '' : `<div><span>Ship:</span> ${esc(f.ship)}</div>`}
+      <div><span>Words:</span> ${(f.word_count || 0).toLocaleString()}</div>
+      <div><span>Rating:</span> ${esc(f.rating)}</div>
+      <div><span>Status:</span> ${esc(f.status)}</div>
+      <div><span>Read:</span> ${esc(f.date_read || 'N/A')}</div>
+    </div>
+    <div class="reread"><button class="btn primary btn-reread">Reread today</button>
+      <div><strong>${reads.length + 1}</strong> reads total${reads.length ? ` (Last: ${esc(lastRead(f))})` : ''}</div></div>
+    </article>`;
+}
+
+// ===== SAVING =====
+async function save(id, patch) {
+    const { error } = await sb.from('fanfics').update(patch).eq('id', id);
+    if (error) { toast('Save failed: ' + error.message, true); renderFics(); return false; }
+    Object.assign(fics.find(f => f.id === id), patch);
+    return true;
+}
+
+async function onListClick(e) {
+    const c = e.target.closest('.fic-card'); if (!c) return;
+    const f = fics.find(x => String(x.id) === c.dataset.id);
+    if (e.target.classList.contains('btn-edit')) openModal(f);
+    else if (e.target.classList.contains('btn-del')) {
+        if (!confirm(`Delete "${f.title}"?`)) return;
+        const { error } = await sb.from('fanfics').delete().eq('id', f.id);
+        if (error) return toast('Delete failed: ' + error.message, true);
+        fics = fics.filter(x => x.id !== f.id); renderFics(); toast('Deleted');
+    } else if (e.target.classList.contains('btn-reread')) {
+        if (await save(f.id, { rereads: [...(f.rereads || []), today()] })) { renderFics(); toast('Reread logged for today'); }
+    } else if (e.target.classList.contains('more')) {
+        const s = c.querySelector('.fic-summary'); s.classList.toggle('open');
+        e.target.textContent = s.classList.contains('open') ? 'Less' : 'More';
     }
 }
 
-async function checkDuplicateLink(link) {
-    if (!link) return;
+// ===== FILTERS =====
+function resetFilters() {
+    ['search-input', 'status-filter', 'rating-filter', 'explicit-filter'].forEach(i => $(i).value = '');
+    tagSel = []; renderTagFilter(); sort = { by: 'date_read', dir: 'desc' }; $('sort-by').value = 'date_read'; updateDirBtn();
+}
+function updateDirBtn() {
+    const text = ['title', 'author'].includes(sort.by);
+    $('sort-dir-btn').textContent = sort.dir === 'asc' ? (text ? 'A to Z' : sort.by === 'date_read' ? 'Oldest first' : 'Lowest first')
+        : (text ? 'Z to A' : sort.by === 'date_read' ? 'Newest first' : 'Highest first');
+}
+function renderTagFilter() {
+    $('tf-pills').innerHTML = tagSel.map(t => `<span class="pill">${esc(t)}<button type="button" data-t="${esc(t)}" aria-label="Remove ${esc(t)}">&times;</button></span>`).join('');
+    const q = $('tf-input').value.trim().toLowerCase(), box = $('tf-suggest');
+    const opts = q ? tagPool().filter(t => !tagSel.includes(t) && t.toLowerCase().includes(q)) : [];
+    box.innerHTML = opts.map(t => `<button type="button" data-t="${esc(t)}">${esc(t)}</button>`).join('');
+    box.style.display = opts.length ? 'block' : 'none';
+}
 
-    const normalizedLink = normalizeAO3Link(link);
-
-    const { data, error } = await supabaseClient
-        .from('fanfics')
-        .select('id')
-        .eq('link', normalizedLink)
-        .limit(1);
-
-    if (error) {
-        console.error(error);
+// ===== MODAL =====
+function openModal(f, ship) {
+    editingId = f ? f.id : null;
+    $('modal-title').textContent = f ? 'Edit fanfic' : 'Add fanfic';
+    $('modal-ao3-btn').hidden = !f;
+    $('ship-list').innerHTML = [...new Set([...SHIPS, ...fics.map(x => x.ship)])].map(s => `<option value="${esc(s)}">`).join('');
+    $('fic-form').reset();
+    $('f-ship').value = f ? f.ship : (ship && ship !== 'Misc' && ship !== 'dashboard' ? ship : '');
+    $('f-title').value = f?.title || ''; $('f-link').value = f?.link || ''; $('f-author').value = f?.author || '';
+    $('f-summary').value = f?.summary || ''; $('f-words').value = f?.word_count || ''; formPartialWords = f?.words_read || 0;
+    $('f-rating').value = f?.rating || 'N/A'; $('f-status').value = f?.status || 'Read';
+    $('f-date').value = f ? (f.date_read || '') : today(); $('f-explicit').checked = !!f?.explicit;
+    formTags = [...(f?.tags || [])]; formRereads = [...(f?.rereads || [])];
+    $('rereads-sec').hidden = !f; $('dup-warning').hidden = true; $('tag-search').value = '';
+    syncProg('words'); renderRereads(); renderModalTags(); $('modal').classList.add('active');
+}
+function syncProg(src) {
+    const total = parseInt($('f-words').value) || 0;
+    const isRead = $('f-status').value === 'Read';
+    for (const id of ['f-range', 'f-pct', 'f-wordsread']) $(id).disabled = isRead;
+    if (isRead) {
+        $('f-range').value = 100;
+        $('f-pct').value = 100;
+        $('f-wordsread').value = total;
         return;
     }
 
-    const warning = document.getElementById('duplicate-warning');
-    const submitBtn = document.querySelector('#fic-form button[type="submit"]');
+    let words = src === 'wordsread' ? parseInt($('f-wordsread').value) || 0 : formPartialWords;
+    let p;
+    if (src === 'range') p = +$('f-range').value;
+    else if (src === 'pct') p = clamp(+$('f-pct').value || 0, 0, 100);
+    if (p !== undefined) words = Math.round(p / 100 * total);
+    if (total) words = clamp(words, 0, total);
+    p = total ? clamp(Math.round(words / total * 100), 0, 100) : (p || 0);
+    formPartialWords = words;
+    if (src !== 'range') $('f-range').value = p;
+    if (src !== 'pct') $('f-pct').value = p;
+    if (src !== 'wordsread') $('f-wordsread').value = words;
+}
+const closeModal = () => $('modal').classList.remove('active');
 
-    if (data.length > 0 && data[0].id !== editingFicId) {
-        warning.style.display = 'block';
-        submitBtn.disabled = true;
+function renderModalTags() {
+    const q = $('tag-search').value.trim().toLowerCase();
+    $('tags-box').innerHTML = tagPool().filter(t => formTags.includes(t) || t.toLowerCase().includes(q))
+        .map(t => `<button type="button" class="tag-btn${formTags.includes(t) ? ' on' : ''}" data-t="${esc(t)}">${esc(t)}</button>`).join('');
+}
+function renderRereads() {
+    $('rereads-list').innerHTML = formRereads.map((d, i) => `<div class="rr"><input type="date" value="${esc(d)}" data-i="${i}"><button type="button" class="btn ghost" data-rm="${i}">Remove</button></div>`).join('')
+        || '<small>No rereads yet.</small>';
+}
+
+function normalizeLink(link) {
+    const m = (link || '').match(/\/works\/(\d+)/);
+    return m ? `https://archiveofourown.org/works/${m[1]}` : (link || '').trim();
+}
+function checkDuplicate() {
+    const l = normalizeLink($('f-link').value);
+    const dup = l && fics.some(f => f.link === l && f.id !== editingId);
+    $('dup-warning').hidden = !dup; $('fic-form').querySelector('[type=submit]').disabled = !!dup;
+}
+
+async function onSubmit(e) {
+    e.preventDefault();
+    const status = $('f-status').value;
+    const data = {
+        ship: $('f-ship').value.trim(), title: $('f-title').value.trim(), link: normalizeLink($('f-link').value),
+        author: $('f-author').value.trim(), summary: $('f-summary').value, word_count: parseInt($('f-words').value) || 0,
+        words_read: formPartialWords, explicit: $('f-explicit').checked, tags: formTags,
+        rating: $('f-rating').value, status, date_read: $('f-date').value || (status === 'Read' ? today() : null),
+    };
+    if (editingId) data.rereads = formRereads.filter(Boolean); else data.rereads = [];
+    const btn = e.target.querySelector('[type=submit]'); btn.disabled = true;
+    if (editingId) {
+        const { error } = await sb.from('fanfics').update(data).eq('id', editingId);
+        btn.disabled = false;
+        if (error) return toast('Save failed: ' + error.message, true);
+        Object.assign(fics.find(f => f.id === editingId), data);
     } else {
-        warning.style.display = 'none';
-        submitBtn.disabled = false;
+        const { data: row, error } = await sb.from('fanfics').insert([data]).select().single();
+        btn.disabled = false;
+        if (error) return toast('Save failed: ' + error.message, true);
+        fics.push(row);
     }
+    closeModal(); go(page); toast('Saved');
 }
 
-function normalizeAO3Link(link) {
-    if (!link) return '';
-
-    const match = link.match(/\/works\/(\d+)/);
-    if (!match) return link.trim();
-
-    const workId = match[1];
-    return `https://archiveofourown.org/works/${workId}`;
-}
-
-// Delete a tag from all fics
-async function deleteTag(tagToDelete) {
-    if (!confirm(`Are you sure you want to delete the tag "${tagToDelete}" from all fics?`)) return;
-
+// ===== AO3 IMPORT =====
+async function fetchFromAO3() {
+    const raw = $('f-link').value.trim();
+    if (!/(archiveofourown\.(org|com|net|gay)|ao3\.org)/.test(raw)) return toast('Enter a valid AO3 link first.', true);
+    const url = normalizeLink(raw) + '?view_adult=true';
+    const btn = $('fetch-btn'); btn.textContent = 'Fetching...'; btn.disabled = true;
     try {
-        const { data: fics, error } = await supabaseClient
-            .from('fanfics')
-            .select('id, tags');
-
-        if (error) throw error;
-
-        for (let fic of fics) {
-            if (fic.tags && fic.tags.includes(tagToDelete)) {
-                const updatedTags = fic.tags.filter(t => t !== tagToDelete);
-                await supabaseClient
-                    .from('fanfics')
-                    .update({ tags: updatedTags })
-                    .eq('id', fic.id);
-            }
+        const res = await fetch(`${SUPABASE_URL}/functions/v1/fetch-ao3?url=${encodeURIComponent(url)}`, {
+            headers: { Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+        });
+        const body = await res.text();
+        if (!res.ok) {
+            let msg = res.status === 429 ? 'AO3 is rate limiting requests. Wait a minute or paste the page source.' : `AO3 returned ${res.status}.`;
+            try { msg = JSON.parse(body).error || msg; } catch { }
+            throw new Error(msg);
         }
+        applyParsed(parseAO3(body));
+    } catch (err) { toast(err.message + ' Try pasting the page source.', true); }
+    finally { btn.textContent = 'Fetch from AO3'; btn.disabled = false; }
+}
 
-        // Remove from tagsPool
-        tagsPool = tagsPool.filter(t => t !== tagToDelete);
+function parseAO3(html) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const title = doc.querySelector('.preface h2.title')?.textContent.trim();
+    if (!title) return { error: /adult content|proceed/i.test(doc.body?.textContent || '') ? 'AO3 showed its adult-content page. Paste the source from a logged-in browser instead.' : 'No work found in that page.' };
+    const list = sel => [...doc.querySelectorAll(sel)].map(a => a.textContent.trim());
+    const sum = doc.querySelector('.preface .summary blockquote');
+    return {
+        title, author: list('.preface a[rel="author"]').join(', ') || 'Anonymous',
+        summary: sum ? [...sum.querySelectorAll('p')].map(p => p.textContent.trim()).join('\n\n') || sum.textContent.trim() : '',
+        words: parseInt((doc.querySelector('dd.words')?.textContent || '').replace(/,/g, '')) || 0,
+        rating: doc.querySelector('dd.rating')?.textContent.trim() || '', freeform: list('dd.freeform a.tag'),
+        link: doc.querySelector('link[rel="canonical"]')?.href || doc.querySelector('meta[property="og:url"]')?.content || '',
+    };
+}
 
-        renderManageTags();
-        alert(`Tag "${tagToDelete}" deleted from all fics.`);
-    } catch (err) {
-        console.error(err);
-        alert('Error deleting tag.');
+function applyParsed(d, fromSource) {
+    if (d.error) return toast(d.error, true);
+    $('f-title').value = d.title; $('f-author').value = d.author; $('f-summary').value = d.summary; $('f-words').value = d.words;
+    if (/explicit/i.test(d.rating)) $('f-explicit').checked = true;
+    const pool = tagPool();
+    d.freeform.forEach(t => { const m = pool.find(p => p.toLowerCase() === t.toLowerCase()); if (m && !formTags.includes(m)) formTags.push(m); });
+    renderModalTags();
+    if (fromSource && !$('f-link').value.trim()) {
+        const m = d.link.match(/\/works\/(\d+)/);
+        if (m) { $('f-link').value = normalizeLink(d.link); checkDuplicate(); }
+    }
+    toast('Details filled in. Check them, then save.');
+}
+
+function parseSource() {
+    const html = $('f-source').value.trim();
+    if (!html) return toast('Paste the AO3 page source first.', true);
+    const d = parseAO3(html);
+    if (!d.error && !d.link) { const m = html.match(/\/works\/(\d+)/); if (m) d.link = `https://archiveofourown.org/works/${m[1]}`; }
+    applyParsed(d, true);
+}
+
+// ===== TAG MANAGEMENT =====
+function renderManageTags() {
+    $('tags-list').innerHTML = tagPool().map(t => `<div class="tag-row" data-t="${esc(t)}"><input value="${esc(t)}" aria-label="Tag name">
+        <button class="btn primary t-save">Save</button><button class="btn secondary t-del">Delete</button></div>`).join('');
+}
+async function rewriteTag(oldT, newT) {
+    const hits = fics.filter(f => (f.tags || []).includes(oldT));
+    const results = await Promise.all(hits.map(f => {
+        const tags = [...new Set((f.tags || []).map(t => t === oldT ? newT : t).filter(t => t !== null && t !== undefined))].filter(Boolean);
+        return sb.from('fanfics').update({ tags }).eq('id', f.id).then(r => ({ r, f, tags }));
+    }));
+    const failed = results.find(x => x.r.error);
+    results.filter(x => !x.r.error).forEach(x => x.f.tags = x.tags);
+    if (failed) toast('Some fics failed to update: ' + failed.r.error.message, true);
+    return !failed;
+}
+async function onTagClick(e) {
+    const row = e.target.closest('.tag-row'); if (!row) return;
+    const oldT = row.dataset.t;
+    if (e.target.classList.contains('t-save')) {
+        const newT = row.querySelector('input').value.trim();
+        if (!newT || newT === oldT) return;
+        const exists = tagPool().includes(newT);
+        if (exists && !confirm(`"${newT}" already exists. Merge "${oldT}" into it?`)) return;
+        if (await rewriteTag(oldT, newT)) { setCustomTags([...new Set(getCustomTags().map(t => t === oldT ? newT : t))]); renderManageTags(); toast('Tag updated'); }
+    } else if (e.target.classList.contains('t-del')) {
+        if (!confirm(`Remove "${oldT}" from all fics?`)) return;
+        if (await rewriteTag(oldT, '')) { setCustomTags(getCustomTags().filter(t => t !== oldT)); renderManageTags(); toast('Tag deleted'); }
     }
 }
 
+// ===== EVENTS =====
+function bindEvents() {
+    $('dashboard-page').addEventListener('click', e => {
+        const title = e.target.closest('[data-edit-fic]');
+        if (!title) return;
+        const fic = fics.find(f => String(f.id) === title.dataset.editFic);
+        if (fic) openModal(fic);
+    });
+    $('add-fic-btn').addEventListener('click', () => openModal());
+    $('add-ship-fic-btn').addEventListener('click', () => openModal(null, page));
+    $('close-modal').addEventListener('click', closeModal); $('cancel-btn').addEventListener('click', closeModal);
+    $('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+    $('fic-form').addEventListener('submit', onSubmit);
+    $('fetch-btn').addEventListener('click', fetchFromAO3);
+    $('parse-btn').addEventListener('click', parseSource);
+    for (const id of ['open-ao3-btn', 'modal-ao3-btn']) {
+        $(id).addEventListener('click', () => {
+            const link = $('f-link').value.trim();
+            if (!link) return toast('Enter an AO3 link first.', true);
+            window.open(link, '_blank', 'noopener');
+        });
+    }
+    $('f-link').addEventListener('input', checkDuplicate);
+    $('f-range').addEventListener('input', () => syncProg('range'));
+    $('f-pct').addEventListener('input', () => syncProg('pct'));
+    $('f-wordsread').addEventListener('input', () => syncProg('wordsread'));
+    $('f-words').addEventListener('input', () => syncProg('words'));
+    $('f-status').addEventListener('change', () => syncProg('status'));
 
+    const rerender = () => renderFics();
+    $('search-input').addEventListener('input', debounce(rerender, 200));
+    ['status-filter', 'rating-filter', 'explicit-filter'].forEach(i => $(i).addEventListener('change', rerender));
+    $('sort-by').addEventListener('change', e => {
+        sort.by = e.target.value; sort.dir = ['title', 'author'].includes(sort.by) ? 'asc' : 'desc'; updateDirBtn(); renderFics();
+    });
+    $('sort-dir-btn').addEventListener('click', () => { sort.dir = sort.dir === 'asc' ? 'desc' : 'asc'; updateDirBtn(); renderFics(); });
+
+    $('tf-input').addEventListener('input', renderTagFilter);
+    $('tf-suggest').addEventListener('click', e => { const t = e.target.dataset.t; if (t) { tagSel.push(t); $('tf-input').value = ''; renderTagFilter(); renderFics(); } });
+    $('tf-pills').addEventListener('click', e => { const t = e.target.dataset.t; if (t) { tagSel = tagSel.filter(x => x !== t); renderTagFilter(); renderFics(); } });
+
+    $('tag-search').addEventListener('input', renderModalTags);
+    $('tag-search').addEventListener('keydown', e => {
+        if (e.key !== 'Enter') return; e.preventDefault();
+        const t = e.target.value.trim(); if (!t) return;
+        const existing = tagPool().find(p => p.toLowerCase() === t.toLowerCase()) || t;
+        if (!tagPool().includes(existing)) setCustomTags([...getCustomTags(), existing]);
+        if (!formTags.includes(existing)) formTags.push(existing);
+        e.target.value = ''; renderModalTags();
+    });
+    $('tags-box').addEventListener('click', e => {
+        const t = e.target.dataset.t; if (!t) return;
+        formTags = formTags.includes(t) ? formTags.filter(x => x !== t) : [...formTags, t]; renderModalTags();
+    });
+    $('add-reread-btn').addEventListener('click', () => { formRereads.push(today()); renderRereads(); });
+    $('rereads-list').addEventListener('input', e => { if (e.target.dataset.i !== undefined) formRereads[+e.target.dataset.i] = e.target.value; });
+    $('rereads-list').addEventListener('click', e => { if (e.target.dataset.rm !== undefined) { formRereads.splice(+e.target.dataset.rm, 1); renderRereads(); } });
+
+    const list = $('fics');
+    list.addEventListener('click', onListClick);
+
+    $('add-new-tag-btn').addEventListener('click', () => {
+        const t = (prompt('New tag name:') || '').trim(); if (!t) return;
+        if (tagPool().some(p => p.toLowerCase() === t.toLowerCase())) return toast('That tag already exists.', true);
+        setCustomTags([...getCustomTags(), t]); renderManageTags();
+    });
+    $('tags-list').addEventListener('click', onTagClick);
+}

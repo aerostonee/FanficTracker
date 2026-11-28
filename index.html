@@ -1,313 +1,182 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Fanfic Tracker</title>
+    <title>Fic Tracker</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link
+        href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Literata:opsz,wght@7..72,500;7..72,700&display=swap"
+        rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
     <link rel="shortcut icon" type="image/x-icon" href="favicon.ico">
 </head>
+
 <body>
     <div id="login-screen" class="login-screen">
         <div class="login-card">
             <h1>Fic Tracker</h1>
             <p>Enter password to continue</p>
-    
-            <input
-                type="password"
-                id="password-input"
-                placeholder="Password"
-            />
-    
-            <button id="login-btn">Unlock</button>
-    
+            <input type="password" id="password-input" placeholder="Password">
+            <button id="login-btn" class="btn primary">Unlock</button>
             <p id="login-error" class="login-error"></p>
         </div>
     </div>
 
-    <div id="app" style="display:none;">
-
-    
-
-    <!-- Header -->
-    <header class="header">
-        <h1>Fanfic Tracker</h1>
-        <nav class="nav">
-            <button class="nav-btn active" data-page="dashboard">Dashboard</button>
-            <button class="nav-btn" data-page="Klance">Klance</button>
-            <button class="nav-btn" data-page="Merthur">Merthur</button>
-            <button class="nav-btn" data-page="Hollanov">Hollanov</button>
-            <button class="nav-btn" data-page="Drarry">Drarry</button>
-            <button class="nav-btn" data-page="Misc">Misc</button>
-
-
-            
-            <div class="nav-right">
-                <button class="nav-btn" data-page="manage-tags">Manage Tags</button>
+    <div id="app" style="display:none">
+        <header class="header">
+            <div class="header-top">
+                <h1>Fic Tracker</h1>
+                <button id="theme-btn" class="theme-btn" type="button"
+                    aria-label="Switch to dark mode" title="Switch to dark mode">☾</button>
             </div>
-        </nav>
-    </header>
+            <nav class="nav" id="nav"></nav>
+        </header>
 
-    <main class="container">
-        <!-- Dashboard Page -->
-        <div id="dashboard-page" class="page active">
-            <div class="page-header">
-                <h2>Dashboard</h2>
-                <button class="btn-primary" id="add-fic-btn">+ Add Fanfic</button>
-            </div>
-            <div class="stats-card">
-                <h3>All Fanfics</h3>
-                <div class="stats-grid">
-                    <div class="stat-item">
-                        <span>Total Fics:</span>
-                        <span class="stat-value" id="stat-total">0</span>
+        <main class="container">
+            <section id="dashboard-page" class="page active">
+                <div class="page-header">
+                    <h2>Dashboard</h2><button class="btn primary" id="add-fic-btn">+ Add fanfic</button>
+                </div>
+                <div id="stats" class="stats"></div>
+                <div class="reading-summary">
+                    <div class="stat total-words">
+                        <b id="total-words"></b><span>Total words read</span>
+                        <ul id="top-ships" class="top-ships" aria-label="Top ships by words read" hidden></ul>
                     </div>
-                    <div class="stat-item">
-                        <span>Read:</span>
-                        <span class="stat-value" id="stat-read">0</span>
+                    <section class="panel" aria-labelledby="monthly-reading-title">
+                        <h3 id="monthly-reading-title">Words read by month</h3>
+                        <ol id="monthly-words" class="monthly-bars"></ol>
+                    </section>
+                </div>
+                <div class="dash-lists">
+                    <div class="panel">
+                        <h3>Currently reading</h3>
+                        <div id="dash-reading"></div>
                     </div>
-                    <div class="stat-item">
-                        <span>Currently Reading:</span>
-                        <span class="stat-value" id="stat-reading">0</span>
-                    </div>
-                    <div class="stat-item">
-                        <span>To Read:</span>
-                        <span class="stat-value" id="stat-toread">0</span>
-                    </div>
-                    <div class="stat-item">
-                        <span>Paused:</span>
-                        <span class="stat-value" id="stat-paused">0</span>
-                    </div>
-                    <div class="stat-item">
-                        <span>DNF:</span>
-                        <span class="stat-value" id="stat-dnf">0</span>
-                    </div>
-                    <div class="stat-item stat-border">
-                        <span>Total Words Read:</span>
-                        <span class="stat-value" id="stat-words">0</span>
-                    </div>
-                    <div class="stat-item">
-                        <span>Favorites:</span>
-                        <span class="stat-value" id="stat-favorites">0</span>
+                    <div class="panel">
+                        <h3>Recently read</h3>
+                        <div id="dash-recent"></div>
                     </div>
                 </div>
-            </div>
-        </div>
+            </section>
 
-        <!-- Manage Tags Page -->
-        <div id="manage-tags-page" class="page">
-            <div class="page-header">
-                <h2>Manage Tags</h2>
-                <button class="btn-primary" id="add-new-tag-btn">+ Add New Tag</button>
-            </div>
-
-            <div id="tags-management-container">
-                <!-- Tags will be listed here dynamically -->
-            </div>
-        </div>
-
-
-        <!-- Ship Pages -->
-        <div id="ship-page" class="page">
-            <div class="page-header">
-                <h2 id="ship-title"></h2>
-                <button class="btn-primary" id="add-ship-fic-btn">+ Add Fanfic</button>
-            </div>
-
-            <!-- Filters -->
-            <div class="filters-card">
-                <h3 id="filters-title">Filters & Sort (0)</h3>
-
-                <div class="filters-grid">
-                    <input type="text" id="search-input" placeholder="Search title or author...">
-                    
-
-                    <select id="status-filter">
-                        <option value="">All Statuses</option>
-                        <option value="Read">Read</option>
-                        <option value="To Read">To Read</option>
-                        <option value="Reading">Reading</option>
-                        <option value="Paused">Paused</option>
-                        <option value="DNF">DNF</option>
-                    </select>
-
-                    <select id="rating-filter">
-                        <option value="">All Ratings</option>
-                        <option value="Favorite">Favorite</option>
-                        <option value="Amazing">Amazing</option>
-                        <option value="Great">Great</option>
-                        <option value="Good">Good</option>
-                        <option value="Fine">Fine</option>
-                        <option value="Bad">Bad</option>
-                        <option value="Terrible">Terrible</option>
-                        <option value="N/A">N/A</option>
-                    </select>
-
-                    <select id="explicit-filter">
-                        <option value="">All Content</option>
-                        <option value="true">Explicit Only</option>
-                        <option value="false">Non-Explicit Only</option>
-                    </select>
-
-                    <select id="sort-by">
-                        <option value="date_read">Sort by Date Read</option>
-                        <option value="title">Sort by Title</option>
-                        <option value="author">Sort by Author</option>
-                        <option value="word_count">Sort by Word Count</option>
-                        <option value="rating">Sort by Rating</option>
-                        <option value="rereads">Sort by Rereads</option>
-                    </select>
-
-                    <div id="tag-filter-wrapper">
-                        <input id="tag-filter-input" type="text" placeholder="Filter tags...">
-                        <div id="tag-filter-suggestions"></div>
+            <section id="ship-page" class="page">
+                <div class="page-header">
+                    <div>
+                        <h2 id="ship-title"></h2>
+                        <p id="ship-words" class="ship-words"></p>
                     </div>
-
-                    <button id="sort-dir-btn" class="btn-sort">↑ Ascending</button>
+                    <button class="btn primary" id="add-ship-fic-btn">+ Add fanfic</button>
                 </div>
-            </div>
-
-            <!-- Fics List -->
-            <div id="fics-container"></div>
-        </div>
-    </main>
-
-    <!-- Add/Edit Modal -->
-    <div id="modal" class="modal">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h2 id="modal-title">Add Fanfic</h2>
-                <button class="close-btn" id="close-modal">&times;</button>
-            </div>
-            <form id="fic-form">
-                <div class="form-group">
-                    <label>Ship</label>
-                    <input list="ship-list" id="form-ship" required placeholder="Enter ship name">
-                        <datalist id="ship-list">
-                            <option value="Klance">
-                            <option value="Merthur">
-                            <option value="Hollanov">
-                            <option value="Drarry">
-                        </datalist>
-                </div>
-
-                <div class="form-group">
-                    <label>Title *</label>
-                    <input type="text" id="form-title" >
-                </div>
-
-                <div class="form-group">
-                    <label>AO3 Link *</label>
-                    <div style="display: flex; gap: 0.5rem;">
-                        <input type="url" id="form-link" required style="flex: 1;">
-                        <button type="button" id="fetch-ao3-btn" class="btn-primary" style="white-space: nowrap;">
-                            Fetch from AO3
-                        </button>
-                    </div>
-                
-                    <p id="duplicate-warning" style="color:red; display:none; font-size:0.8rem;">
-                        Fanfic already added
-                    </p>
-                
-                    <small style="color: #666; font-size: 0.75rem;">
-                        Paste an AO3 link and click "Fetch from AO3" to auto-fill details
-                    </small>
-                </div>
-                
-
-                <div class="form-group">
-                    <label for="form-html-source">AO3 Page Source</label>
-                    <div style="display: flex; gap: 0.5rem;">
-                        <input id="form-html-source" style="flex: 1;">
-                        <button type="button" id="parse-html-btn" class="btn-primary" style="white-space: nowrap;">Extract From Source Code</button>
-                    </div>
-                    <small style="color: #666; font-size: 0.75rem;">Faster than fetching — paste the full HTML from AO3’s View Source.
-                    </small>
-                    <button type="button" id="open-AO3-Page-btn" class="btn-primary" style="white-space: nowrap;">Open AO3 Page</button>
-            
-                  </div>
-                  
-
-                <div class="form-group">
-                    <label>Author *</label>
-                    <input type="text" id="form-author" >
-                </div>
-
-                <div class="form-group">
-                    <label>Summary</label>
-                    <textarea id="form-summary" rows="3"></textarea>
-                </div>
-
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>Word Count</label>
-                        <input type="number" id="form-wordcount">
-                    </div>
-                    <div class="form-group">
-                        <label>Date Read</label>
-                        <input type="date" id="form-date">
-                    </div>
-                </div>
-
-                <div class="form-row">
-                    <div class="form-group">
-                        <label>Rating</label>
-                        <select id="form-rating">
-                            <option value="N/A" selected>N/A</option>
-                            <option value="Terrible">Terrible</option>
-                            <option value="Bad">Bad</option>
-                            <option value="Fine">Fine</option>
-                            <option value="Good" >Good</option>
-                            <option value="Great">Great</option>
-                            <option value="Amazing">Amazing</option>
-                            <option value="Favorite">Favorite</option>
+                <div class="filters">
+                    <h3 id="filters-title">Filters &amp; sort</h3>
+                    <div class="filters-grid">
+                        <input type="search" id="search-input" placeholder="Search title or author">
+                        <select id="status-filter">
+                            <option value="">All statuses</option>
                         </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Status</label>
-                        <select id="form-status">
-                            <option value="To Read">To Read</option>
-                            <option value="Reading">Reading</option>
-                            <option value="Paused">Paused</option>
-                            <option value="Read" selected>Read</option>
-                            <option value="DNF">DNF</option>
+                        <select id="rating-filter">
+                            <option value="">All ratings</option>
                         </select>
+                        <select id="explicit-filter">
+                            <option value="">All content</option>
+                            <option value="true">Explicit only</option>
+                            <option value="false">Non-explicit only</option>
+                        </select>
+                        <select id="sort-by">
+                            <option value="date_read">Sort by date read</option>
+                            <option value="title">Sort by title</option>
+                            <option value="author">Sort by author</option>
+                            <option value="word_count">Sort by word count</option>
+                            <option value="rating">Sort by rating</option>
+                            <option value="rereads">Sort by rereads</option>
+                        </select>
+                        <button id="sort-dir-btn" class="btn ghost">Newest first</button>
+                        <div id="tag-filter" class="tag-filter">
+                            <span id="tf-pills"></span>
+                            <input id="tf-input" type="text" placeholder="Filter by tag">
+                            <div id="tf-suggest" class="suggest"></div>
+                        </div>
                     </div>
                 </div>
+                <div id="fics"></div>
+            </section>
 
-                <div class="form-group">
-                    <label class="checkbox-label">
-                        <input type="checkbox" id="form-explicit">
-                        Explicit Content
-                    </label>
+            <section id="manage-tags-page" class="page">
+                <div class="page-header">
+                    <h2>Manage tags</h2><button class="btn primary" id="add-new-tag-btn">+ Add tag</button>
                 </div>
+                <div id="tags-list"></div>
+            </section>
+        </main>
 
-                <div class="form-group">
-                    <label>Tags</label>
-                    <input type="text" id="tag-search-input" placeholder="Search or create tag..." style="margin-bottom: 0.7rem;" />
-                    <div id="tags-container" class="tags-container"></div>
+        <div id="modal" class="modal">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div class="modal-heading">
+                        <h2 id="modal-title">Add fanfic</h2>
+                        <button class="btn modal-link-btn" id="modal-ao3-btn" type="button"
+                            aria-label="Open AO3 page" title="Open AO3 page" hidden>🔗</button>
+                    </div>
+                    <button class="close-btn" id="close-modal" type="button" aria-label="Close">&times;</button>
                 </div>
-
-                <div class="form-group" id="rereads-section" style="display:none;">
-                    <label>Rereads</label>
-                    <div id="rereads-list"></div>
-                    <button type="button" class="btn-secondary" id="add-reread-btn">
-                      + Add Reread
-                    </button>
-                  </div>
-                  
-
-                <div class="form-actions">
-                    <button type="submit" class="btn-primary btn-full">Done</button>
-                    <button type="button" class="btn-secondary" id="cancel-btn">Cancel</button>
-                </div>
-            </form>
+                <form id="fic-form">
+                    <div class="fg"><label>Ship</label>
+                        <input list="ship-list" id="f-ship" required placeholder="Ship name"><datalist
+                            id="ship-list"></datalist>
+                    </div>
+                    <div class="fg"><label>AO3 link</label>
+                        <div class="row"><input type="url" id="f-link" required><button type="button" id="fetch-btn"
+                                class="btn primary">Fetch from AO3</button></div>
+                        <p id="dup-warning" class="warn" hidden>This fanfic is already in your tracker.</p>
+                        <small>Paste a link and fetch, or paste the page source below if fetching fails.</small>
+                    </div>
+                    <div class="fg"><label>AO3 page source</label>
+                        <textarea id="f-source" rows="2"
+                            placeholder="Open the AO3 page, View Source, copy all, paste here"></textarea>
+                        <div class="row">
+                            <button type="button" id="parse-btn" class="btn primary">Extract from source</button>
+                            <button type="button" id="open-ao3-btn" class="btn primary">Open AO3 page</button>
+                        </div>
+                    </div>
+                    <div class="fg"><label>Title</label><input id="f-title" required></div>
+                    <div class="fg"><label>Author</label><input id="f-author" required></div>
+                    <div class="fg"><label>Summary</label><textarea id="f-summary" rows="3"></textarea></div>
+                    <div class="fg"><label>Word count</label><input type="number" id="f-words" min="0"></div>
+                    <div class="fg prog"><label>Reading progress</label>
+                        <input type="range" id="f-range" min="0" max="100" value="0" aria-label="Percent read">
+                        <div class="prog-row"><label><input type="number" id="f-pct" class="p-pct" min="0" max="100"
+                                    value="0">%</label>
+                            <label><input type="number" id="f-wordsread" min="0" value="0"> words read</label>
+                        </div>
+                    </div>
+                    <div class="two">
+                        <div class="fg"><label>Rating</label><select id="f-rating"></select></div>
+                        <div class="fg"><label>Status</label><select id="f-status"></select></div>
+                    </div>
+                    <div class="fg"><label>Date read</label><input type="date" id="f-date"></div>
+                    <div class="fg"><label class="check"><input type="checkbox" id="f-explicit"> Explicit
+                            content</label></div>
+                    <div class="fg"><label>Tags</label>
+                        <input id="tag-search" placeholder="Search tags, press Enter to create one">
+                        <div id="tags-box" class="tag-box"></div>
+                    </div>
+                    <div class="fg" id="rereads-sec" hidden><label>Rereads</label>
+                        <div id="rereads-list"></div>
+                        <button type="button" class="btn secondary" id="add-reread-btn">+ Add reread</button>
+                    </div>
+                    <div class="actions"><button type="submit" class="btn primary grow">Save</button><button
+                            type="button" id="cancel-btn" class="btn secondary">Cancel</button></div>
+                </form>
+            </div>
         </div>
     </div>
-</div>
-
+    <div id="toast" class="toast" role="status"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="app.js"></script>
 </body>
+
 </html>
